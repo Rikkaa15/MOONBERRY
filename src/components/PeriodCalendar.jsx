@@ -9,7 +9,10 @@ const daysBetween = (start, end) => Math.round((Date.parse(end) - Date.parse(sta
 export default function PeriodCalendar({ open, onClose, onSaveStart, onRemoveStart, onSaveLength, periodStarts, periodDurations, periodLength, logs, todayKey }) {
   const [selectedStart, setSelectedStart] = useState(null);
   const [selectedEnd, setSelectedEnd] = useState(null);
+  const [slideDirection, setSlideDirection] = useState('');
   const clickTimer = useRef(null);
+  const touchStartY = useRef(null);
+  const didSwipe = useRef(false);
   const [visibleMonth, setVisibleMonth] = useState(() => {
     const date = fromKey(todayKey);
     return new Date(date.getFullYear(), date.getMonth(), 1);
@@ -37,6 +40,7 @@ export default function PeriodCalendar({ open, onClose, onSaveStart, onRemoveSta
       clickTimer.current = null;
       setSelectedStart(null);
       setSelectedEnd(null);
+      setSlideDirection('');
       const date = fromKey(todayKey);
       setVisibleMonth(new Date(date.getFullYear(), date.getMonth(), 1));
     }
@@ -57,6 +61,7 @@ export default function PeriodCalendar({ open, onClose, onSaveStart, onRemoveSta
   const selectedEndLabel = selectedEnd ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(fromKey(selectedEnd)) : '';
 
   function moveMonth(amount) {
+    setSlideDirection(amount > 0 ? 'next' : 'previous');
     setVisibleMonth(new Date(year, month + amount, 1));
   }
   function chooseDate(key) {
@@ -86,6 +91,10 @@ export default function PeriodCalendar({ open, onClose, onSaveStart, onRemoveSta
     setSelectedEnd(toKey(end));
   }
   function handleClick(event, key) {
+    if (didSwipe.current) {
+      didSwipe.current = false;
+      return;
+    }
     if (event.detail > 1) return;
     window.clearTimeout(clickTimer.current);
     clickTimer.current = window.setTimeout(() => {
@@ -103,6 +112,20 @@ export default function PeriodCalendar({ open, onClose, onSaveStart, onRemoveSta
     setSelectedStart(key);
     setSelectedEnd(toKey(end));
   }
+  function handleTouchStart(event) {
+    touchStartY.current = event.touches[0].clientY;
+  }
+  function handleTouchEnd(event) {
+    if (touchStartY.current === null) return;
+    const distance = event.changedTouches[0].clientY - touchStartY.current;
+    touchStartY.current = null;
+    if (Math.abs(distance) < 45) return;
+    didSwipe.current = true;
+    window.clearTimeout(clickTimer.current);
+    clickTimer.current = null;
+    moveMonth(distance > 0 ? 1 : -1);
+    window.setTimeout(() => { didSwipe.current = false; }, 500);
+  }
   function removeSelectedPeriod() {
     if (!selectedStart) return;
     onRemoveStart(selectedStart);
@@ -113,9 +136,9 @@ export default function PeriodCalendar({ open, onClose, onSaveStart, onRemoveSta
   return <div className="modal-back open" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="modal calendar-modal" role="dialog" aria-modal="true" aria-labelledby="calendar-title">
       <div className="calendar-heading"><div><div className="eyebrow">YOUR CYCLE</div><h2 id="calendar-title">Period calendar</h2></div><button className="calendar-close" onClick={onClose} aria-label="Close calendar">×</button></div>
-      <p className="calendar-intro">Tap a date after an existing start to set that window’s last day. Double-click or double-tap a date to log another {predictedPeriodLength}-day period window.</p>
+      <p className="calendar-intro">Tap a date after an existing start to set that window’s last day. Double-click or double-tap a date to log another {predictedPeriodLength}-day period window. Swipe down for the next month.</p>
       <div className="month-nav"><button type="button" onClick={() => moveMonth(-1)} aria-label="Previous month">‹</button><strong>{monthLabel}</strong><button type="button" onClick={() => moveMonth(1)} aria-label="Next month">›</button></div>
-      <div className="calendar-grid" role="grid" aria-label={monthLabel}>
+      <div key={`${year}-${month}`} className={`calendar-grid ${slideDirection ? `slide-${slideDirection}` : ''}`} role="grid" aria-label={monthLabel} onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
         {WEEKDAYS.map(day => <div className="weekday" role="columnheader" key={day}>{day}</div>)}
         {cells.map((date, index) => {
           if (!date) return <span className="calendar-empty" key={`empty-${index}`} />;
