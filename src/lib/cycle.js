@@ -5,10 +5,11 @@ export const DEFAULT_SETTINGS = {
 };
 
 export function getCycleStatus(settings, today = new Date()) {
-  const start = new Date(`${settings.lastPeriod}T00:00:00`);
   const date = new Date(today);
-  start.setHours(0, 0, 0, 0);
   date.setHours(0, 0, 0, 0);
+  const todayKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const startKey = (settings.periodStarts || []).filter(start => start <= todayKey).sort().at(-1) || settings.lastPeriod;
+  const start = new Date(`${startKey}T00:00:00`);
   const daysSinceStart = Math.max(0, Math.floor((date - start) / 86400000));
   const cycleLength = Number(settings.cycleLength) || 28;
   const periodLength = Number(settings.periodLength) || 5;
