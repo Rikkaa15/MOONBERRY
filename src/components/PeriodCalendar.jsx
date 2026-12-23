@@ -11,7 +11,9 @@ export default function PeriodCalendar({ open, onClose, onSaveStart, onRemoveSta
   const [selectedEnd, setSelectedEnd] = useState(null);
   const [slideDirection, setSlideDirection] = useState('');
   const clickTimer = useRef(null);
-  const touchStartY = useRef(null);
+  const pointerStartY = useRef(null);
+  const wheelDistance = useRef(0);
+  const wheelLock = useRef(null);
   const didSwipe = useRef(false);
   const [visibleMonth, setVisibleMonth] = useState(() => {
     const date = fromKey(todayKey);
@@ -37,7 +39,10 @@ export default function PeriodCalendar({ open, onClose, onSaveStart, onRemoveSta
   useEffect(() => {
     if (open) {
       window.clearTimeout(clickTimer.current);
+      window.clearTimeout(wheelLock.current);
       clickTimer.current = null;
+      wheelLock.current = null;
+      wheelDistance.current = 0;
       setSelectedStart(null);
       setSelectedEnd(null);
       setSlideDirection('');
@@ -45,7 +50,10 @@ export default function PeriodCalendar({ open, onClose, onSaveStart, onRemoveSta
       setVisibleMonth(new Date(date.getFullYear(), date.getMonth(), 1));
     }
   }, [open, todayKey]);
-  useEffect(() => () => window.clearTimeout(clickTimer.current), []);
+  useEffect(() => () => {
+    window.clearTimeout(clickTimer.current);
+    window.clearTimeout(wheelLock.current);
+  }, []);
   if (!open) return null;
 
   const year = visibleMonth.getFullYear();
@@ -56,21 +64,17 @@ export default function PeriodCalendar({ open, onClose, onSaveStart, onRemoveSta
     index < firstWeekday ? null : new Date(year, month, index - firstWeekday + 1),
   );
   const monthLabel = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(visibleMonth);
-  const selectedLength = selectedStart && selectedEnd ? daysBetween(selectedStart, selectedEnd) + 1 : 0;
-  const selectedStartLabel = selectedStart ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(fromKey(selectedStart)) : '';
-  const selectedEndLabel = selectedEnd ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(fromKey(selectedEnd)) : '';
-
   function moveMonth(amount) {
+    window.clearTimeout(clickTimer.current);
+    clickTimer.current = null;
     setSlideDirection(amount > 0 ? 'next' : 'previous');
     setVisibleMonth(new Date(year, month + amount, 1));
   }
   function chooseDate(key) {
     if (periodStartSet.has(key)) {
-      const currentLength = Number(periodDurations[key]) || predictedPeriodLength;
-      const end = fromKey(key);
-      end.setDate(end.getDate() + currentLength - 1);
-      setSelectedStart(key);
-      setSelectedEnd(toKey(end));
+      onRemoveStart(key);
+      setSelectedStart(null);
+      setSelectedEnd(null);
       return;
     }
 
@@ -83,7 +87,6 @@ export default function PeriodCalendar({ open, onClose, onSaveStart, onRemoveSta
       return;
     }
 
-    if (periodDays.has(key)) return;
     onSaveStart(key);
     const end = fromKey(key);
     end.setDate(end.getDate() + predictedPeriodLength - 1);
@@ -95,30 +98,30 @@ export default function PeriodCalendar({ open, onClose, onSaveStart, onRemoveSta
       didSwipe.current = false;
       return;
     }
-    if (event.detail > 1) return;
+    const clickCount = event.detail;
     window.clearTimeout(clickTimer.current);
     clickTimer.current = window.setTimeout(() => {
       clickTimer.current = null;
+      if (clickCount === 2) {
+        if (periodStartSet.has(key)) return;
+        onSaveStart(key);
+        const end = fromKey(key);
+        end.setDate(end.getDate() + predictedPeriodLength - 1);
+        setSelectedStart(key);
+        setSelectedEnd(toKey(end));
+        return;
+      }
       chooseDate(key);
     }, 500);
   }
-  function handleDoubleClick(key) {
-    window.clearTimeout(clickTimer.current);
-    clickTimer.current = null;
-    if (periodStartSet.has(key)) return;
-    onSaveStart(key);
-    const end = fromKey(key);
-    end.setDate(end.getDate() + predictedPeriodLength - 1);
-    setSelectedStart(key);
-    setSelectedEnd(toKey(end));
+  function handlePointerDown(event) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    pointerStartY.current = event.clientY;
   }
-  function handleTouchStart(event) {
-    touchStartY.current = event.touches[0].clientY;
-  }
-  function handleTouchEnd(event) {
-    if (touchStartY.current === null) return;
-    const distance = event.changedTouches[0].clientY - touchStartY.current;
-    touchStartY.current = null;
+  function handlePointerUp(event) {
+    if (pointerStartY.current === null) return;
+    const distance = event.clientY - pointerStartY.current;
+    pointerStartY.current = null;
     if (Math.abs(distance) < 45) return;
     didSwipe.current = true;
     window.clearTimeout(clickTimer.current);
@@ -126,34 +129,43 @@ export default function PeriodCalendar({ open, onClose, onSaveStart, onRemoveSta
     moveMonth(distance > 0 ? 1 : -1);
     window.setTimeout(() => { didSwipe.current = false; }, 500);
   }
-  function removeSelectedPeriod() {
-    if (!selectedStart) return;
-    onRemoveStart(selectedStart);
-    setSelectedStart(null);
-    setSelectedEnd(null);
+  function handleWheel(event) {
+    wheelDistance.current += event.deltaY;
+    if (Math.abs(wheelDistance.current) < 75 || wheelLock.current) return;
+    const direction = wheelDistance.current > 0 ? 1 : -1;
+    wheelDistance.current = 0;
+    event.preventDefault();
+    moveMonth(direction);
+    wheelLock.current = window.setTimeout(() => {
+      wheelLock.current = null;
+      wheelDistance.current = 0;
+    }, 450);
+  }
+  function closeCalendar() {
+    window.clearTimeout(clickTimer.current);
+    clickTimer.current = null;
+    onClose();
   }
 
-  return <div className="modal-back open" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+  return <div className="modal-back open" onMouseDown={event => { if (event.target === event.currentTarget) closeCalendar(); }}>
     <section className="modal calendar-modal" role="dialog" aria-modal="true" aria-labelledby="calendar-title">
-      <div className="calendar-heading"><div><div className="eyebrow">YOUR CYCLE</div><h2 id="calendar-title">Period calendar</h2></div><button className="calendar-close" onClick={onClose} aria-label="Close calendar">×</button></div>
-      <p className="calendar-intro">Tap a date after an existing start to set that window’s last day. Double-click or double-tap a date to log another {predictedPeriodLength}-day period window. Swipe down for the next month.</p>
+      <div className="calendar-heading"><div><div className="eyebrow">YOUR CYCLE</div><h2 id="calendar-title">Period calendar</h2></div><button className="calendar-close" onClick={closeCalendar} aria-label="Close calendar">×</button></div>
+      <p className="calendar-intro">Single-click an unshaded date to log or adjust a period. Click the darker start date again to remove its whole window; click another shaded date to change the last day. Double-click to add another {predictedPeriodLength}-day window. Swipe down for the next month.</p>
       <div className="month-nav"><button type="button" onClick={() => moveMonth(-1)} aria-label="Previous month">‹</button><strong>{monthLabel}</strong><button type="button" onClick={() => moveMonth(1)} aria-label="Next month">›</button></div>
-      <div key={`${year}-${month}`} className={`calendar-grid ${slideDirection ? `slide-${slideDirection}` : ''}`} role="grid" aria-label={monthLabel} onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
+      <div key={`${year}-${month}`} className={`calendar-grid ${slideDirection ? `slide-${slideDirection}` : ''}`} role="grid" aria-label={monthLabel} onPointerDown={handlePointerDown} onPointerUp={handlePointerUp} onPointerCancel={() => { pointerStartY.current = null; }} onWheel={handleWheel}>
         {WEEKDAYS.map(day => <div className="weekday" role="columnheader" key={day}>{day}</div>)}
         {cells.map((date, index) => {
           if (!date) return <span className="calendar-empty" key={`empty-${index}`} />;
           const key = toKey(date);
           const selectedRange = selectedStart && selectedEnd && key >= selectedStart && key <= selectedEnd;
           const classes = ['calendar-day', periodDays.has(key) && 'period-day', periodStartSet.has(key) && 'period-start', selectedRange && 'chosen', loggedDaySet.has(key) && 'has-log', key === todayKey && 'today'].filter(Boolean).join(' ');
-          return <button key={key} type="button" role="gridcell" aria-label={`${key}${periodDays.has(key) ? ', period window' : ''}${periodStartSet.has(key) ? ', period started' : ''}${loggedDaySet.has(key) ? ', symptom log' : ''}`} aria-pressed={Boolean(selectedRange)} className={classes} onClick={event => handleClick(event, key)} onDoubleClick={() => handleDoubleClick(key)}>
+          return <button key={key} type="button" role="gridcell" aria-label={`${key}${periodDays.has(key) ? ', period window' : ''}${periodStartSet.has(key) ? ', period started' : ''}${loggedDaySet.has(key) ? ', symptom log' : ''}`} aria-pressed={Boolean(selectedRange)} className={classes} onClick={event => handleClick(event, key)}>
             <span>{date.getDate()}</span>{periodStartSet.has(key) && <i className="calendar-mark" />}{loggedDaySet.has(key) && <i className="symptom-mark" />}
           </button>;
         })}
       </div>
       <div className="calendar-legend"><span><i className="legend-period" />Period window</span><span><i className="legend-log" />Symptom log</span></div>
-      <div className="calendar-selected"><span>{selectedStart ? 'Selected period window' : 'Tap a date to log or adjust'}</span>{selectedStart && <strong>{selectedStartLabel}–{selectedEndLabel} · {selectedLength} days</strong>}</div>
-      {selectedStart && <div className="window-actions"><span>Period starts {selectedStartLabel}</span><button type="button" className="remove-period" onClick={removeSelectedPeriod}>Remove period</button></div>}
-      <div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>Done</button></div>
+      <div className="modal-actions"><button type="button" className="secondary" onClick={closeCalendar}>Done</button></div>
     </section>
   </div>;
 }

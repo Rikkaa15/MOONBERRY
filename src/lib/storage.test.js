@@ -1,0 +1,29 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { loadAppData, saveAppData } from './storage.js';
+
+const defaults = { lastPeriod: '2024-01-01', cycleLength: 28, periodLength: 5, periodStarts: [], periodDurations: {}, logs: [] };
+
+describe('Moonberry local storage', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('saves and retrieves all cycle, period duration, and symptom log data', () => {
+    const data = {
+      ...defaults,
+      lastPeriod: '2024-01-08',
+      cycleLength: 31,
+      periodLength: 6,
+      periodStarts: ['2023-12-10', '2024-01-08'],
+      periodDurations: { '2023-12-10': 4, '2024-01-08': 7 },
+      logs: [{ date: '2024-01-12', time: '9:30 AM', symptoms: ['Cramps'], note: 'Rested' }],
+    };
+    saveAppData(data);
+
+    expect(loadAppData(defaults)).toEqual(data);
+  });
+
+  it('keeps existing stored fields when loading older records without periodStarts', () => {
+    localStorage.setItem('moonberry-data', JSON.stringify({ lastPeriod: '2024-02-03', cycleLength: 30, logs: [] }));
+
+    expect(loadAppData(defaults)).toEqual({ ...defaults, lastPeriod: '2024-02-03', cycleLength: 30, logs: [], periodStarts: ['2024-02-03'] });
+  });
+});
