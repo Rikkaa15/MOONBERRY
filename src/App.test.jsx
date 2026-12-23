@@ -4,6 +4,69 @@ import { describe, expect, it } from 'vitest';
 import App from './App.jsx';
 
 describe('Moonberry existing app behavior', () => {
+  it('creates one prediction snapshot across repeated renders and reloads', async () => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const periodStarts = [56, 28, 0].map(offset => {
+      const date = new Date(today);
+      date.setDate(date.getDate() - offset);
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    });
+    localStorage.setItem('moonberry-data', JSON.stringify({
+      lastPeriod: periodStarts.at(-1), cycleLength: 28, periodLength: 5,
+      periodStarts, periodDurations: {}, logs: [],
+    }));
+
+    const firstMount = render(<App />);
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('moonberry-data')).predictionHistory).toHaveLength(1));
+    firstMount.rerender(<App />);
+    firstMount.unmount();
+    render(<App />);
+
+    await waitFor(() => {
+      const saved = JSON.parse(localStorage.getItem('moonberry-data'));
+      expect(saved.predictionHistory).toHaveLength(1);
+      expect(saved.predictionOutcomes).toEqual([]);
+      expect(saved.periodStarts).toEqual(periodStarts);
+    });
+  });
+
+  it('connects logged cycle history to the personal next-period estimate', () => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const periodStarts = [];
+    for (let cycle = 4; cycle >= 0; cycle -= 1) {
+      const start = new Date(today);
+      start.setDate(start.getDate() - cycle * 28);
+      periodStarts.push(`${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`);
+    }
+    localStorage.setItem('moonberry-data', JSON.stringify({
+      lastPeriod: periodStarts.at(-1),
+      cycleLength: 28,
+      periodLength: 5,
+      periodStarts,
+      periodDurations: {},
+      logs: [],
+    }));
+
+    render(<App />);
+
+    expect(screen.getByText(/Estimated next period:/)).toBeTruthy();
+    expect(screen.getByText(/Observed historical range:/)).toBeTruthy();
+  });
+
+  it('shows the more-history message instead of a default personalized date when history is empty', () => {
+    localStorage.setItem('moonberry-data', JSON.stringify({
+      lastPeriod: '2024-01-01', cycleLength: 28, periodLength: 5,
+      periodStarts: [], periodDurations: {}, logs: [],
+    }));
+
+    render(<App />);
+
+    expect(screen.getByText(/Log more period starts/)).toBeTruthy();
+    expect(screen.queryByText(/Estimated next period:/)).toBeNull();
+  });
+
   it('keeps the existing in-page navigation links', () => {
     render(<App />);
 
@@ -142,11 +205,17 @@ describe('Moonberry existing app behavior', () => {
     localStorage.setItem('moonberry-data', JSON.stringify(existingData));
 
     const firstMount = render(<App />);
-    await waitFor(() => expect(JSON.parse(localStorage.getItem('moonberry-data'))).toEqual(existingData));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('moonberry-data'))).toMatchObject(existingData));
+    expect(JSON.parse(localStorage.getItem('moonberry-data')).predictionHistory).toEqual([]);
     firstMount.unmount();
     render(<App />);
 
-    await waitFor(() => expect(JSON.parse(localStorage.getItem('moonberry-data'))).toEqual(existingData));
+    await waitFor(() => {
+      const saved = JSON.parse(localStorage.getItem('moonberry-data'));
+      expect(saved).toMatchObject(existingData);
+      expect(saved.predictionHistory).toEqual([]);
+      expect(saved.predictionOutcomes).toEqual([]);
+    });
     expect(screen.getByText(/Saved 9:30 AM: Cramps/)).toBeTruthy();
   });
 });

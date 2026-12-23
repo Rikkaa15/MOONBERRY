@@ -9,6 +9,8 @@ export function loadAppData(defaults) {
       ...defaults,
       ...saved,
       periodStarts: saved.periodStarts ?? (saved.lastPeriod ? [saved.lastPeriod] : []),
+      predictionHistory: Array.isArray(saved.predictionHistory) ? saved.predictionHistory : (defaults.predictionHistory || []),
+      predictionOutcomes: Array.isArray(saved.predictionOutcomes) ? saved.predictionOutcomes : (defaults.predictionOutcomes || []),
     };
   } catch {
     return defaults;
