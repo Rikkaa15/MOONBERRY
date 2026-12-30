@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
 import CarePanel from './components/CarePanel.jsx';
 import PhaseOverview from './components/PhaseOverview.jsx';
 import PeriodCalendar from './components/PeriodCalendar.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import SymptomLog from './components/SymptomLog.jsx';
+import WelcomeScreen from './components/WelcomeScreen.jsx';
 import { DEFAULT_SETTINGS, formatDate } from './lib/cycle.js';
 import { calculatePersonalCycleStats } from './lib/personalCycleStats.js';
 import { estimateNextPeriodFromStats } from './lib/personalNextPeriod.js';
@@ -25,6 +27,12 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [toast, setToast] = useState('');
+  const [hasEntered, setHasEntered] = useState(false);
+  const [transitionStarted, setTransitionStarted] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
+  const welcomeProgress = useMotionValue(0);
+  const dashboardOpacity = useTransform(welcomeProgress, [0, 0.72, 1], [0, 0.52, 1]);
+  const dashboardY = useTransform(welcomeProgress, [0, 1], prefersReducedMotion ? [0, 0] : [28, 0]);
   const personalCycleStats = calculatePersonalCycleStats(data, todayKey);
   const nextPeriodEstimate = estimateNextPeriodFromStats(personalCycleStats);
 
@@ -77,7 +85,20 @@ export default function App() {
     showToast('Window updated. Future periods will use your average.');
   }
 
-  return <main className="shell">
+  return <>
+    {!hasEntered && <WelcomeScreen
+      key="welcome"
+      progress={welcomeProgress}
+      onStart={() => setTransitionStarted(true)}
+      onComplete={() => setHasEntered(true)}
+    />}
+    {transitionStarted && <motion.main
+      key="dashboard"
+      className="shell"
+      aria-hidden={!hasEntered}
+      inert={hasEntered ? undefined : ''}
+      style={{ opacity: dashboardOpacity, y: dashboardY }}
+    >
     <header><div className="brand"><div className="logo">🌙</div>moonberry</div><nav className="nav"><a href="#today">Today</a><a href="#log">My log</a><a href="#care">Care &amp; learn</a><button className="avatar" aria-label="Cycle settings" onClick={() => setSettingsOpen(true)}>⚙️</button></nav></header>
     <section className="greeting" id="today"><div><div className="eyebrow">YOUR CYCLE COMPANION</div><h1>Hi there, take a little moment 🌷</h1></div><div className="date">{formatDate(today)}</div></section>
     <PhaseOverview settings={data} today={today} personalPrediction={nextPeriodEstimate} onLogPeriod={() => setCalendarOpen(true)} />
@@ -86,5 +107,6 @@ export default function App() {
     <SettingsModal open={settingsOpen} settings={data} onClose={() => setSettingsOpen(false)} onSave={saveSettings} />
     <PeriodCalendar open={calendarOpen} onClose={() => setCalendarOpen(false)} onSaveStart={savePeriodStart} onRemoveStart={removePeriodStart} onSaveLength={savePeriodLength} periodStarts={data.periodStarts || [data.lastPeriod]} periodDurations={data.periodDurations || {}} periodLength={data.periodLength} logs={data.logs} todayKey={todayKey} />
     <div className={`toast ${toast ? 'show' : ''}`} role="status">{toast}</div>
-  </main>;
+    </motion.main>}
+  </>;
 }

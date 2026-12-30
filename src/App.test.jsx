@@ -3,7 +3,50 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import App from './App.jsx';
 
+function renderApp() {
+  return render(<App />);
+}
+
+async function enterDashboard() {
+  const view = renderApp();
+  fireEvent.click(screen.getByRole('button', { name: 'Open the Moonberry dashboard' }));
+  await screen.findByRole('navigation', {}, { timeout: 4500 });
+  return view;
+}
+
 describe('Moonberry existing app behavior', () => {
+  it('shows a dedicated welcome screen before the dashboard and enters without changing saved cycle data', async () => {
+    const saved = {
+      lastPeriod: '2025-03-01', cycleLength: 30, periodLength: 5,
+      periodStarts: ['2025-02-01', '2025-03-01'], periodDurations: { '2025-02-01': 4 },
+      logs: [{ date: '2025-03-02', note: 'A little rest' }],
+    };
+    localStorage.setItem('moonberry-data', JSON.stringify(saved));
+    renderApp();
+
+    expect(screen.getByRole('heading', { name: 'A little space to understand your cycle.' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open the Moonberry dashboard' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: /watercolour botanical scene/i }).getAttribute('src')).toBe('/images/moonberry-welcome.png');
+    expect(screen.getByText("Your body has its own rhythm. Let's get to know it together.")).toBeTruthy();
+    expect(document.querySelector('.welcome-screen svg')).toBeNull();
+    expect(screen.queryByRole('navigation')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open the Moonberry dashboard' }));
+
+    expect(await screen.findByRole('navigation', {}, { timeout: 4500 })).toBeTruthy();
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('moonberry-data'))).toMatchObject(saved));
+  });
+
+  it('keeps the welcome layer visible after a small scroll so the reveal can be continued', () => {
+    renderApp();
+    const welcome = screen.getByRole('button', { name: 'Open the Moonberry dashboard' });
+
+    fireEvent.wheel(welcome, { deltaY: 12 });
+
+    expect(document.querySelector('.shell')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open the Moonberry dashboard' })).toBeTruthy();
+  });
+
   it('creates one prediction snapshot across repeated renders and reloads', async () => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -17,11 +60,11 @@ describe('Moonberry existing app behavior', () => {
       periodStarts, periodDurations: {}, logs: [],
     }));
 
-    const firstMount = render(<App />);
+    const firstMount = await enterDashboard();
     await waitFor(() => expect(JSON.parse(localStorage.getItem('moonberry-data')).predictionHistory).toHaveLength(1));
     firstMount.rerender(<App />);
     firstMount.unmount();
-    render(<App />);
+    await enterDashboard();
 
     await waitFor(() => {
       const saved = JSON.parse(localStorage.getItem('moonberry-data'));
@@ -31,7 +74,7 @@ describe('Moonberry existing app behavior', () => {
     });
   });
 
-  it('connects logged cycle history to the personal next-period estimate', () => {
+  it('connects logged cycle history to the personal next-period estimate', async () => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const periodStarts = [];
@@ -49,26 +92,26 @@ describe('Moonberry existing app behavior', () => {
       logs: [],
     }));
 
-    render(<App />);
+    await enterDashboard();
 
     expect(screen.getByText(/Estimated next period:/)).toBeTruthy();
     expect(screen.getByText(/Observed historical range:/)).toBeTruthy();
   });
 
-  it('shows the more-history message instead of a default personalized date when history is empty', () => {
+  it('shows the more-history message instead of a default personalized date when history is empty', async () => {
     localStorage.setItem('moonberry-data', JSON.stringify({
       lastPeriod: '2024-01-01', cycleLength: 28, periodLength: 5,
       periodStarts: [], periodDurations: {}, logs: [],
     }));
 
-    render(<App />);
+    await enterDashboard();
 
     expect(screen.getByText(/Log more period starts/)).toBeTruthy();
     expect(screen.queryByText(/Estimated next period:/)).toBeNull();
   });
 
-  it('keeps the existing in-page navigation links', () => {
-    render(<App />);
+  it('keeps the existing in-page navigation links', async () => {
+    await enterDashboard();
 
     const todayLink = screen.getByRole('link', { name: 'Today' });
     const logLink = screen.getByRole('link', { name: 'My log' });
@@ -86,7 +129,7 @@ describe('Moonberry existing app behavior', () => {
   });
 
   it('saves a symptom log and retrieves it after remounting the app', async () => {
-    const firstMount = render(<App />);
+    const firstMount = await enterDashboard();
     fireEvent.click(screen.getByRole('button', { name: 'Cramps' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Add a note' }), { target: { value: 'Warm tea helped.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save log' }));
@@ -99,13 +142,13 @@ describe('Moonberry existing app behavior', () => {
     expect(screen.getByText(/Saved .* Cramps/)).toBeTruthy();
 
     firstMount.unmount();
-    render(<App />);
+    await enterDashboard();
     expect(await screen.findByText(/Saved .* Cramps/)).toBeTruthy();
     expect(JSON.parse(localStorage.getItem('moonberry-data')).logs[0].note).toBe('Warm tea helped.');
   });
 
   it('opens and saves cycle settings using the existing settings control', async () => {
-    render(<App />);
+    await enterDashboard();
     fireEvent.click(screen.getByRole('button', { name: 'Cycle settings' }));
     expect(screen.getByRole('heading', { name: 'Your cycle settings' })).toBeTruthy();
 
@@ -127,7 +170,7 @@ describe('Moonberry existing app behavior', () => {
       periodDurations: { [todayKey]: 5 },
       logs: [],
     }));
-    render(<App />);
+    await enterDashboard();
 
     fireEvent.click(screen.getByRole('button', { name: 'Log period' }));
     const startCell = await screen.findByRole('gridcell', { name: new RegExp(`^${todayKey}`) });
@@ -165,7 +208,7 @@ describe('Moonberry existing app behavior', () => {
       periodDurations: { [firstStart]: 6 },
       logs: [],
     }));
-    render(<App />);
+    await enterDashboard();
     fireEvent.click(screen.getByRole('button', { name: 'Log period' }));
     const user = userEvent.setup();
 
@@ -204,11 +247,11 @@ describe('Moonberry existing app behavior', () => {
     };
     localStorage.setItem('moonberry-data', JSON.stringify(existingData));
 
-    const firstMount = render(<App />);
+    const firstMount = await enterDashboard();
     await waitFor(() => expect(JSON.parse(localStorage.getItem('moonberry-data'))).toMatchObject(existingData));
     expect(JSON.parse(localStorage.getItem('moonberry-data')).predictionHistory).toEqual([]);
     firstMount.unmount();
-    render(<App />);
+    await enterDashboard();
 
     await waitFor(() => {
       const saved = JSON.parse(localStorage.getItem('moonberry-data'));
